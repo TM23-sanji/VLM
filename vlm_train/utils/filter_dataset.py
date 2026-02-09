@@ -1,12 +1,14 @@
-import os, requests
+import os
+import requests
 from PIL import Image
 from io import BytesIO
 from datasets import load_dataset
 
-PARQUET_PATH = "vlm_train/conceptual-captions-200k.parquet"
+PARQUET_PATH = "dataset/conceptual-captions-200k.parquet"
 # Configuration
 LIMIT = 200_000
 DATASET_NAME = "flax-community/conceptual-captions-12"
+
 
 def main():
     print(f"Loading top {LIMIT} rows from {DATASET_NAME}...")
