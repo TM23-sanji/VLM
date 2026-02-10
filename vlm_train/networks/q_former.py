@@ -55,9 +55,13 @@ def create_attention_mask(
     mask[:, :T, -I:] = img_cross
     mask[:, -I:, :T] = text_cross
 
+    presence_mask = torch.cat(
+        [text_presence_mask, torch.ones(B, I, device=device, dtype=torch.bool)], dim=1
+    )
+
     presence_mask = presence_mask.unsqueeze(2) & presence_mask.unsqueeze(1)
-    mask = mask & presence_mask
-    return mask.unsqueeze(1)
+    mask = mask & presence_mask # [B, T + I, T + I]
+    return mask.unsqueeze(1) # [B, 1, T + I, T + I]
 
 
 class CrossAttentionBlock(nn.Module):
@@ -74,7 +78,7 @@ class CrossAttentionBlock(nn.Module):
             nn.Linear(hidden_size * 4, hidden_size),
         )
         self.ln2 = nn.LayerNorm(hidden_size)
-
+  
     def forward(self, x_queries, kv):
         # x_queries: [B, Q, H]
         # kv: [B, S, H]

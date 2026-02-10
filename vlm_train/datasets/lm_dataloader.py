@@ -162,5 +162,100 @@ class LMDataset(Dataset):
             "assistant_prompt": assistant_prompt,
         }
 
+class LMCollator:
+    def __init__(self, tokenizer):
+        self.tokenizer = tokenizer
+
+    def __call__(self, batch: List[Dict(str, Any)]) -> Dict[str, Any]:
+        images = [item["image"] for item in batch]
+
+        prefixes = [
+            item['prefix'].squeeze(0) if item['prefix'].ndim==2 else item['prefix'] for item in batch
+        ]
+
+        assistant_prompts = [
+            (
+                item['assistant_prompt'].squeeze(0) 
+                if item['assistant_prompt'].ndim==2 
+                else item['assistant_prompt']    
+            )
+            for item in batch
+        ]
+
+        images = torch.stack(images)
+        pad_id = self.tokenizer.pad_token_id
+        
+        max_prefix_len = max([p.size(0) for p in prefixes])
+        prefixes_padded = torch.full(
+            (len(prefixes), max_prefix_len),
+            pad_id,
+            dtype=torch.long,
+            device=device,
+        )
+        for i, p in enumerate(prefixes):
+            prefixes_padded[i, -len(p) :] = p
+
+        assistant_prompts_padded = pad_sequence(
+            assistant_prompts,
+            batch_first=True,
+            padding_value=pad_id,
+        )
+
+        return {
+            "image": images.to(device),
+            "prefix": prefixes_padded.to(device),
+            "assistant_prompt": assistant_prompts_padded.to(device),
+        }
 
 
+def get_dataset(split_ratio=0.9, seed=42, tokenizer_name='Qwen/Qwen3-0.6B'):
+    dataset = LMDataset(tokenizer=tokenizer_name)
+    if dataset.tokenizer.pad_token is None:
+        dataset.tokenizer.pad_token = dataset.tokenizer.eos_token
+
+    train_size = int(split_ratio * len(dataset))
+    test_size = len(dataset) - train_size
+    train_dataset, test_dataset = random_split(
+        dataset, [train_size, test_size], generator=torch.Generator().manual_seed(seed)
+    )
+    return train_dataset.dataset, test_dataset.dataset
+
+def get_dataloader(
+    batch_size=4, split_ratio=0.9, seed=42, tokenizer_name='Qwen/Qwen3-0.6B'
+):
+    dataset = LMDataset(tokenizer=tokenizer_name)
+    if dataset.tokenizer.pad_token is None:
+        dataset.tokenizer.pad_token = dataset.tokenizer.eos_token
+
+    # Split dataset into train and test
+    train_size = int(split_ratio * len(dataset))
+    test_size = len(dataset) - train_size
+    train_dataset, test_dataset = random_split(
+        dataset, [train_size, test_size], generator=torch.Generator().manual_seed(seed)
+    )
+
+    collator = LMCollator(dataset.tokenizer)
+
+    train_loader = DataLoader(
+        train_dataset, batch_size=batch_size, shuffle=True, collate_fn=collator
+    )
+
+    test_loader = DataLoader(
+        test_dataset, batch_size=batch_size, shuffle=False, collate_fn=collator
+    )
+
+    return train_loader, test_loader
+
+if __name__ == "__main__":
+    train_loader, test_loader = get_dataloader()
+    print(f"Train loader batches: {len(train_loader)}")
+    print(f"Test loader batches: {len(test_loader)}")
+
+    for d in train_loader:
+        print("Image shape:", d["image"].shape)
+        print("Prefix shape:", d["prefix"].shape)
+        print("Assistant prompt shape:", d["assistant_prompt"].shape)
+        print(d["prefix"])
+        print(d["assistant_prompt"])
+
+        break
